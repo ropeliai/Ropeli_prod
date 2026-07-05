@@ -390,7 +390,7 @@ async function generateWithGroq(userPrompt, type) {
     response = await client.chat.completions.create(
       {
         model: getGroqModelForType(type),
-        max_tokens: 8192,
+        max_tokens: 6000,
         messages,
         response_format: { type: "json_object" },
       },
