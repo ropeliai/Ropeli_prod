@@ -19,7 +19,7 @@ import { createClient } from "@supabase/supabase-js";
 
 // Tier limits — raise these without redeploying by adding tier-specific env overrides
 const LIMITS = {
-  free: 1,
+  free: 3,
   pro: 50,
   unlimited: 999999,
 };
