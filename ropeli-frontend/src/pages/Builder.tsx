@@ -118,6 +118,30 @@ const getAuthHeaders = async (): Promise<Record<string, string>> => {
   return { Authorization: `Bearer ${session.access_token}` };
 };
 
+const resolvePwaPreviewUrl = (previewPathOrUrl: string): string => {
+  if (previewPathOrUrl.startsWith("http")) return previewPathOrUrl;
+  const base = import.meta.env.VITE_API_URL || import.meta.env.VITE_API_BASE_URL || "";
+  return `${base}${previewPathOrUrl}`;
+};
+
+const pwaPreviewUrlForProject = (projectId: string): string =>
+  resolvePwaPreviewUrl(`/preview/projects/${projectId}/index.html`);
+
+const restorePwaPreview = (
+  projectId: string,
+  setters: {
+    setBuildType: (t: "mobile" | "web" | "pwa") => void;
+    setPwaPreviewUrl: (u: string) => void;
+    setShowPwaPanel: (v: boolean) => void;
+    setShowPwaQr: (v: boolean) => void;
+  }
+) => {
+  setters.setBuildType("pwa");
+  setters.setShowPwaPanel(true);
+  setters.setShowPwaQr(false);
+  setters.setPwaPreviewUrl(pwaPreviewUrlForProject(projectId));
+};
+
   const [code, setCode] = useState(`
 const root = document.getElementById("root");
 root.innerHTML = "<h1>Hello from Ropeli </h1>";
@@ -330,6 +354,11 @@ useEffect(() => {
 
     try {
       const authHeaders = await getAuthHeaders();
+      let projectIdForRequest = existingGeneratedProjectId;
+      if (!projectIdForRequest) {
+        projectIdForRequest = crypto.randomUUID();
+        setExistingGeneratedProjectId(projectIdForRequest);
+      }
       const response = await fetch("/api/generate", {
         method: "POST",
         headers: { "Content-Type": "application/json", ...authHeaders },
@@ -337,7 +366,7 @@ useEffect(() => {
           prompt: conversionInstruction,
           type: target,
           existingFiles: generatedFiles,
-          existingProjectId: existingGeneratedProjectId ?? undefined,
+          existingProjectId: projectIdForRequest,
         }),
       });
 
@@ -376,10 +405,7 @@ useEffect(() => {
       setCode(files[0]?.content || "");
       setHasCodeEdits(false);
       if (result.type === 'pwa' && result.preview_url) {
-        const previewUrl = result.preview_url.startsWith("http")
-          ? result.preview_url
-          : `${import.meta.env.VITE_API_URL || import.meta.env.VITE_API_BASE_URL || ""}${result.preview_url}`;
-        setPwaPreviewUrl(previewUrl);
+        setPwaPreviewUrl(resolvePwaPreviewUrl(result.preview_url));
         setShowPwaPanel(true);
       }
 
@@ -497,16 +523,29 @@ useEffect(() => {
   if (existingId) {
     setExistingGeneratedProjectId(String(existingId));
     setConfigLocked(false);
+    const maybeRestorePwa = (files: { path: string }[], buildType?: string) => {
+      const isPwa =
+        buildType === "pwa" || files.some((f) => f.path === "index.html");
+      if (isPwa) {
+        restorePwaPreview(String(existingId), {
+          setBuildType,
+          setPwaPreviewUrl,
+          setShowPwaPanel,
+          setShowPwaQr,
+        });
+      }
+    };
     if (Array.isArray(existingFiles) && existingFiles.length > 0) {
       const preparedFiles = existingFiles.map((f: any) => ({ path: f.path, content: f.content || "" }));
       setGeneratedFiles(preparedFiles);
       setSelectedFile(preparedFiles[0]?.path || "");
       setCode(preparedFiles[0]?.content || "");
+      maybeRestorePwa(preparedFiles);
     } else {
       (async () => {
         const { data, error } = await supabase
           .from("generated_projects")
-          .select("project_name,prompt,files")
+          .select("project_name,prompt,files,build_type")
           .eq("id", existingId)
           .single();
         if (!error && data) {
@@ -516,6 +555,7 @@ useEffect(() => {
             setGeneratedFiles(data.files);
             setSelectedFile(data.files[0]?.path || "");
             setCode(data.files[0]?.content || "");
+            maybeRestorePwa(data.files, data.build_type);
           }
         }
       })();
@@ -643,6 +683,11 @@ const handleSend = async (overridePrompt?: string) => {
 
   try {
     const authHeaders = await getAuthHeaders();
+    let projectIdForRequest = existingGeneratedProjectId;
+    if (!projectIdForRequest) {
+      projectIdForRequest = crypto.randomUUID();
+      setExistingGeneratedProjectId(projectIdForRequest);
+    }
     const response = await fetch("/api/generate", {
       method: "POST",
       headers: { "Content-Type": "application/json", ...authHeaders },
@@ -650,7 +695,7 @@ const handleSend = async (overridePrompt?: string) => {
         prompt: userPrompt,
         type: resolvedBuildType,
         existingFiles: generatedFiles.length ? generatedFiles : undefined,
-        existingProjectId: existingGeneratedProjectId ?? undefined,
+        existingProjectId: projectIdForRequest,
         }),
     });
 
@@ -668,7 +713,7 @@ const handleSend = async (overridePrompt?: string) => {
         {
           kind: "text",
           role: "assistant",
-          content: err?.message || "You've used all your  daily generations attempts. Resets at midnight UTC.",
+          content: err?.message || "You've used all your daily generation attempts. Resets at midnight UTC.",
         },
       ]);
       return;
@@ -687,10 +732,7 @@ const handleSend = async (overridePrompt?: string) => {
       setGeneratedProjectName(result.project_name || slugify(userPrompt));
 
       if (result.type === "pwa" && result.preview_url) {
-        const previewUrl = result.preview_url.startsWith("http")
-          ? result.preview_url
-          : `${import.meta.env.VITE_API_URL || import.meta.env.VITE_API_BASE_URL || ""}${result.preview_url}`;
-        setPwaPreviewUrl(previewUrl);
+        setPwaPreviewUrl(resolvePwaPreviewUrl(result.preview_url));
         setShowPwaPanel(true);
       }
 
@@ -741,25 +783,42 @@ const handleSend = async (overridePrompt?: string) => {
 
         if (existingGeneratedProjectId) {
           console.log("SAVING: UPDATE path", existingGeneratedProjectId);
-          await supabase
+          const { data: existingRow } = await supabase
             .from("generated_projects")
-            .update({
-              project_name: saveData.project_name,
-              files: saveData.files,
-              updated_at: saveData.updated_at,
-            })
+            .select("id")
             .eq("id", existingGeneratedProjectId)
-            .eq("user_id", user.id);
+            .eq("user_id", user.id)
+            .maybeSingle();
+
+          if (existingRow) {
+            await supabase
+              .from("generated_projects")
+              .update({
+                project_name: saveData.project_name,
+                files: saveData.files,
+                prompt: saveData.prompt,
+                build_type: saveData.build_type,
+                updated_at: saveData.updated_at,
+              })
+              .eq("id", existingGeneratedProjectId)
+              .eq("user_id", user.id);
+          } else {
+            console.log("SAVING: INSERT path with preset id", existingGeneratedProjectId);
+            await supabase.from("generated_projects").insert({
+              id: existingGeneratedProjectId,
+              ...saveData,
+              created_at: new Date().toISOString(),
+            });
+          }
         } else {
           console.log("SAVING: INSERT path");
-          const { data, error } = await supabase
+          const newId = crypto.randomUUID();
+          const { error } = await supabase
             .from("generated_projects")
-            .insert({ ...saveData, created_at: new Date().toISOString() })
-            .select("id")
-            .single();
+            .insert({ id: newId, ...saveData, created_at: new Date().toISOString() });
 
-          if (!error && data?.id) {
-            setExistingGeneratedProjectId(data.id);
+          if (!error) {
+            setExistingGeneratedProjectId(newId);
           }
         }
       }
