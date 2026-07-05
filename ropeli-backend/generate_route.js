@@ -197,7 +197,7 @@ RULES:
 - Every Delete MUST filter by id — never by index
 - Never mutate state directly`;
 
-const PWA_SYSTEM_PROMPT = `You are an expert mobile UI engineer. Output ONLY a complete, valid HTML document — nothing else. No JSON, no markdown fences, no explanation. Start with <!DOCTYPE html> and end with </html>.
+const PWA_SYSTEM_PROMPT = `You are a senior mobile product designer and engineer. Output ONLY a complete, valid HTML document — nothing else. No JSON, no markdown fences, no explanation. Start with <!DOCTYPE html> and end with </html>.
 
 The output is a single index.html PWA. All CSS in a <style> tag, all JS in a <script> tag. No frameworks, no imports, no build step.
 
@@ -207,15 +207,27 @@ REQUIRED HEAD TAGS (copy exactly):
 <meta name="theme-color" content="#4361EE">
 <link rel="manifest" href="manifest.json">
 
-DESIGN SYSTEM:
-body{font-family:-apple-system,sans-serif;background:#F8F9FA;color:#1A1A2E;margin:0}
-.header{background:linear-gradient(135deg,#4361EE,#7B2FBE);color:#fff;padding:48px 20px 20px;font-size:22px;font-weight:700}
-.card{background:#fff;border-radius:16px;padding:16px;margin:8px 16px;box-shadow:0 2px 8px rgba(0,0,0,.08)}
-.btn{background:#4361EE;color:#fff;border:none;border-radius:12px;padding:14px;font-size:15px;font-weight:600;width:100%;cursor:pointer}
-.btn-del{background:none;border:none;color:#EF4444;font-size:18px;cursor:pointer}
-input{border:1.5px solid #E2E8F0;border-radius:12px;padding:14px;font-size:15px;width:100%;box-sizing:border-box;outline:none}
-.empty{text-align:center;padding:50px 20px;color:#9CA3AF}
-.row{display:flex;justify-content:space-between;align-items:center}
+MANDATORY HTML STRUCTURE — use these class names exactly:
+<body>
+  <div class="app-shell">
+    <header class="app-header"><h1 class="app-title">App Name</h1><p class="app-subtitle">Short tagline</p></header>
+    <main class="app-main">...</main>
+    <div class="app-input-bar">...</div>
+  </div>
+</body>
+
+DESIGN RULES — premium mobile app quality (mandatory):
+- Use class names: app-shell, app-header, app-title, app-subtitle, app-main, app-card, app-row, app-input-bar, app-btn, app-btn-ghost, app-input, app-empty, app-badge, app-icon-btn
+- Header: gradient background, large bold title (22px), muted subtitle (14px), safe-area padding top
+- Cards: white, 16px radius, soft shadow, 16px padding, 12px gap between cards
+- Primary button: full-width gradient, 14px radius, 16px padding, bold label, active scale on tap
+- Inputs: large touch targets (min 48px height), focus ring, rounded 12px
+- Empty state: large emoji icon (48px), title + helpful subtitle, centered
+- Typography: -apple-system stack, #1A1A2E text, #64748B muted, clear hierarchy
+- Spacing: 8px grid — 8, 16, 24, 32px only
+- Animations: subtle fade-in on list items (CSS @keyframes fadeIn)
+- Color palette: primary #4361EE, accent #7B2FBE, success #10B981, danger #EF4444, bg #F1F5F9
+- Must look like a shipped App Store app — NOT a bare HTML homework page
 
 MANDATORY APP LOGIC — implement every point fully:
 1. State in a JS array, persisted to localStorage on every mutation
@@ -229,6 +241,72 @@ SERVICE WORKER (add at the very end of the <script> block):
 if('serviceWorker' in navigator){window.addEventListener('load',function(){navigator.serviceWorker.register('./sw.js').catch(function(){});});}
 
 Output ONLY the HTML document. Do not wrap it in backticks or add any surrounding text.`;
+
+const PWA_BASE_STYLES = `<style id="ropeli-base-styles">
+*,*::before,*::after{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:#F1F5F9;color:#1A1A2E;line-height:1.5;-webkit-font-smoothing:antialiased}
+.app-shell{min-height:100vh;display:flex;flex-direction:column;max-width:480px;margin:0 auto;background:#F1F5F9}
+.app-header{background:linear-gradient(135deg,#4361EE 0%,#7B2FBE 100%);color:#fff;padding:48px 20px 24px;flex-shrink:0}
+.app-title{margin:0;font-size:22px;font-weight:700;letter-spacing:-0.02em}
+.app-subtitle{margin:6px 0 0;font-size:14px;opacity:0.85;font-weight:400}
+.app-main{flex:1;padding:16px 16px 100px;overflow-y:auto}
+.app-card{background:#fff;border-radius:16px;padding:16px;margin-bottom:12px;box-shadow:0 2px 12px rgba(0,0,0,.06);animation:fadeIn .3s ease}
+.app-row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.app-input-bar{position:fixed;bottom:0;left:0;right:0;max-width:480px;margin:0 auto;padding:12px 16px 24px;background:rgba(255,255,255,.95);backdrop-filter:blur(12px);border-top:1px solid #E2E8F0;display:flex;gap:8px}
+.app-input{flex:1;border:1.5px solid #E2E8F0;border-radius:12px;padding:14px 16px;font-size:15px;outline:none;background:#fff;min-height:48px}
+.app-input:focus{border-color:#4361EE;box-shadow:0 0 0 3px rgba(67,97,238,.15)}
+.app-btn{background:linear-gradient(135deg,#4361EE,#7B2FBE);color:#fff;border:none;border-radius:12px;padding:14px 20px;font-size:15px;font-weight:600;cursor:pointer;min-height:48px;transition:transform .1s,opacity .1s}
+.app-btn:active{transform:scale(.97);opacity:.9}
+.app-btn-ghost{background:transparent;color:#64748B;border:none;padding:8px;cursor:pointer;font-size:18px}
+.app-icon-btn{background:#FEE2E2;color:#EF4444;border:none;border-radius:10px;width:36px;height:36px;cursor:pointer;font-size:16px;flex-shrink:0}
+.app-empty{text-align:center;padding:48px 24px;color:#94A3B8}
+.app-empty-icon{font-size:48px;margin-bottom:12px;display:block}
+.app-empty-title{font-size:16px;font-weight:600;color:#64748B;margin:0 0 4px}
+.app-empty-sub{font-size:14px;margin:0}
+.app-badge{display:inline-block;background:#EEF2FF;color:#4361EE;font-size:12px;font-weight:600;padding:4px 10px;border-radius:20px}
+@keyframes fadeIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+</style>`;
+
+const PWA_WATERMARK = `<div style="position:fixed;bottom:12px;right:12px;background:rgba(0,0,0,0.7);color:white;font-size:11px;padding:4px 10px;border-radius:6px;z-index:99998;pointer-events:none;font-family:sans-serif;">Built with Ropeli</div>`;
+
+const PWA_ANDROID_INSTALL = `<div id="ropeli-install-banner" style="display:none;position:fixed;bottom:0;left:0;right:0;z-index:99999;background:linear-gradient(135deg,#4361EE,#7B2FBE);color:#fff;padding:14px 16px 20px;align-items:center;justify-content:space-between;gap:12px;font-family:-apple-system,sans-serif;box-shadow:0 -4px 20px rgba(0,0,0,.2)">
+<span style="font-size:14px;font-weight:500;flex:1">Install this app on your home screen</span>
+<button id="ropeli-install-btn" type="button" style="background:#fff;color:#4361EE;border:none;border-radius:10px;padding:10px 18px;font-size:14px;font-weight:700;cursor:pointer;white-space:nowrap">Install</button>
+</div>
+<script>
+(function(){
+  var deferredPrompt;
+  window.addEventListener('beforeinstallprompt',function(e){
+    e.preventDefault();
+    deferredPrompt=e;
+    var b=document.getElementById('ropeli-install-banner');
+    if(b)b.style.display='flex';
+  });
+  var btn=document.getElementById('ropeli-install-btn');
+  if(btn)btn.addEventListener('click',function(){
+    if(!deferredPrompt)return;
+    deferredPrompt.prompt();
+    deferredPrompt.userChoice.then(function(){
+      var b=document.getElementById('ropeli-install-banner');
+      if(b)b.style.display='none';
+      deferredPrompt=null;
+    });
+  });
+})();
+</script>`;
+
+function applyPwaEnhancements(html, isPro) {
+  let out = html;
+  if (out.includes("</head>")) {
+    out = out.replace("</head>", `${PWA_BASE_STYLES}</head>`);
+  } else if (out.includes("<body")) {
+    out = out.replace("<body", `${PWA_BASE_STYLES}<body`);
+  }
+  const footer = `${isPro ? "" : PWA_WATERMARK}${PWA_ANDROID_INSTALL}`;
+  out = out.replace("</body>", `${footer}</body>`);
+  return out;
+}
 
 const NATIVE_SYSTEM_PROMPT = `You are a code generator. Generate an Expo React Native MOBILE app only. Use React Native components (View, Text, TextInput, Button, TouchableOpacity, FlatList, ScrollView) and Expo-compatible libraries only. Do NOT use localStorage, sessionStorage, window, document, ReactDOM, react-router-dom, HTML tags (div/button/input), or any browser-only API. The app must run in Expo Go. For data persistence use AsyncStorage from @react-native-async-storage/async-storage, never localStorage or sessionStorage. Always import AsyncStorage like this: import AsyncStorage from '@react-native-async-storage/async-storage' — never use destructured { AsyncStorage }. Always import React like this: import React, { useState, useEffect } from 'react' at the top of every file. Keep dependencies minimal and compatible with Expo.
 
@@ -359,7 +437,7 @@ async function generatePwaHtml(userPrompt) {
     response = await client.chat.completions.create(
       {
         model: getGroqModelForType("pwa"),
-        max_tokens: 8192,
+        max_tokens: 12000,
         messages,
         // No response_format — we expect raw HTML, not JSON
       },
@@ -477,7 +555,10 @@ router.post("/", requireAuth, checkRateLimit, async (req, res) => {
         display: "standalone",
         background_color: "#F8F9FA",
         theme_color: "#4361EE",
-        icons: [{ src: "https://via.placeholder.com/192x192/4361EE/ffffff?text=App", sizes: "192x192", type: "image/png" }],
+        icons: [
+          { src: "https://via.placeholder.com/192x192/4361EE/ffffff?text=App", sizes: "192x192", type: "image/png" },
+          { src: "https://via.placeholder.com/512x512/4361EE/ffffff?text=App", sizes: "512x512", type: "image/png", purpose: "any maskable" },
+        ],
       });
 
       recordGeneration(req.user?.id);
@@ -491,13 +572,7 @@ self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(keys=>Promis
 self.addEventListener('fetch',e=>{e.respondWith(fetch(e.request).then(r=>{if(r&&r.status===200){const cl=r.clone();caches.open(CACHE).then(c=>c.put(e.request,cl));}return r;}).catch(()=>caches.match(e.request)));});`;
 
         const isPro = req.user?.plan === "pro" || req.user?.plan === "unlimited";
-        let htmlContent = pwaHtml;
-        if (!isPro) {
-          htmlContent = htmlContent.replace(
-            "</body>",
-            '<div style="position:fixed;bottom:12px;right:12px;background:rgba(0,0,0,0.7);color:white;font-size:11px;padding:4px 10px;border-radius:6px;z-index:99999;pointer-events:none;font-family:sans-serif;">Built with Ropeli</div></body>'
-          );
-        }
+        const htmlContent = applyPwaEnhancements(pwaHtml, isPro);
 
         let preview_url;
 
