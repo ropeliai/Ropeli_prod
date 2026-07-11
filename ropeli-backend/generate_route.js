@@ -437,7 +437,7 @@ async function generatePwaHtml(userPrompt) {
     response = await client.chat.completions.create(
       {
         model: getGroqModelForType("pwa"),
-        max_tokens: 12000,
+        max_tokens: 8000,
         messages,
         // No response_format — we expect raw HTML, not JSON
       },
