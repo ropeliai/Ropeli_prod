@@ -1,6 +1,7 @@
 import express from "express";
 import cors from "cors";
 import dotenv from "dotenv";
+import fs from "fs";
 import paymentRoutes from "./payment.routes.js";
 import generateRoutes from "./generate_route.js";
 import ollamaRoutes from "./ollama_route.js";
@@ -33,6 +34,10 @@ app.use("/api/expo", expoRoutes);
 const EXPO_BASE_DIR = process.env.EXPO_BASE_DIR || (process.platform === 'win32' ? 'D:/tmp/expo-projects' : '/var/data/expo-projects');
 app.use("/preview", previewRoutes);
 app.use('/preview', express.static(join(EXPO_BASE_DIR, 'previews')));
+
+const TWA_DIR = join(EXPO_BASE_DIR, 'twa-builds');
+if (!fs.existsSync(TWA_DIR)) fs.mkdirSync(TWA_DIR, { recursive: true });
+app.use('/twa', express.static(TWA_DIR));
 
 const PORT = process.env.PORT || 5000;
 

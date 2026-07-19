@@ -1,12 +1,25 @@
 import express from "express";
 import fs from "fs";
 import path from "path";
+import multer from "multer";
 import { createClient } from "@supabase/supabase-js";
 import { startExpo, stopExpo, getExpoStatus } from "./expo_runner.js";
 import { triggerEASBuild } from "./eas_builder.js";
 import requireAuth from "./middleware/requireAuth.js";
 
 const router = express.Router();
+
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024 }, // 5MB
+  fileFilter: (req, file, cb) => {
+    if (file.mimetype.startsWith("image/")) {
+      cb(null, true);
+    } else {
+      cb(new Error("Only image files are allowed"));
+    }
+  },
+});
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -254,6 +267,134 @@ router.get("/build-status/:buildId", requireAuth, async (req, res) => {
   }
 
   res.json({ status: status || "in-progress", build_id: buildId });
+});
+
+// ── TWA APK build (PWABuilder) ──────────────────────────────────────────────
+
+router.post("/build-twa", requireAuth, async (req, res) => {
+  try {
+    const { project_id, pwa_url } = req.body;
+
+    if (!pwa_url) {
+      return res.status(400).json({ error: "pwa_url is required" });
+    }
+
+    // Validate URL format
+    if (!pwa_url.startsWith("https://")) {
+      return res.status(400).json({
+        error: "pwa_url must be an HTTPS URL",
+        message: "TWA generation requires HTTPS. Make sure your PWA is deployed.",
+      });
+    }
+
+    console.log(`[twa] Starting TWA build for ${pwa_url}`);
+
+    // Call PWABuilder API
+    const pwaBuilderResponse = await fetch("https://pwabuilder-builder.azurewebsites.net/generatezip", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        url: pwa_url,
+        platform: "android",
+        options: {
+          signingMode: "none", // unsigned APK for sideloading
+          packageId: `com.ropeli.app${project_id?.replace(/-/g, "").slice(0, 8) || Date.now()}`,
+          name: "My Ropeli App",
+          appVersion: "1.0.0",
+          appVersionCode: 1,
+        },
+      }),
+      signal: AbortSignal.timeout(120_000), // 2 minute timeout
+    });
+
+    if (!pwaBuilderResponse.ok) {
+      const errText = await pwaBuilderResponse.text();
+      console.error("[twa] PWABuilder error:", errText);
+      return res.status(502).json({
+        error: "TWA_BUILD_FAILED",
+        message: "APK generation service returned an error. Please try again.",
+      });
+    }
+
+    // PWABuilder returns a zip file containing the APK
+    const arrayBuffer = await pwaBuilderResponse.arrayBuffer();
+    const buffer = Buffer.from(arrayBuffer);
+
+    // Save the zip to disk
+    const EXPO_BASE =
+      process.env.EXPO_BASE_DIR ||
+      (process.platform === "win32" ? "D:/tmp/expo-projects" : "/var/data/expo-projects");
+    const twaDir = path.join(EXPO_BASE, "twa-builds");
+    if (!fs.existsSync(twaDir)) fs.mkdirSync(twaDir, { recursive: true });
+
+    const zipFileName = `twa-${project_id || Date.now()}.zip`;
+    const zipPath = path.join(twaDir, zipFileName);
+    fs.writeFileSync(zipPath, buffer);
+
+    const downloadUrl = `/twa/${zipFileName}`;
+
+    console.log(`[twa] Build complete: ${downloadUrl}`);
+
+    return res.json({
+      success: true,
+      download_url: downloadUrl,
+      message: "Your Android APK package is ready. Download and install on your Android device.",
+    });
+  } catch (err) {
+    console.error("[twa] error:", err.message);
+    if (err.name === "TimeoutError") {
+      return res.status(504).json({
+        error: "TWA_TIMEOUT",
+        message: "APK generation took too long. Please try again.",
+      });
+    }
+    return res.status(500).json({
+      error: "TWA_BUILD_FAILED",
+      message: err.message,
+    });
+  }
+});
+
+// ── Image upload ────────────────────────────────────────────────────────────
+
+router.post("/upload-image", requireAuth, upload.single("image"), async (req, res) => {
+  try {
+    if (!req.file) {
+      return res.status(400).json({ error: "No image file provided" });
+    }
+
+    const supabase = getServiceClient();
+    if (!supabase) {
+      return res.status(503).json({
+        error: "Upload failed",
+        message: "Storage is not configured on the server.",
+      });
+    }
+
+    const fileExt = req.file.originalname.split(".").pop();
+    const fileName = `${req.user.id}/${Date.now()}.${fileExt}`;
+
+    const { error } = await supabase.storage
+      .from("user-uploads")
+      .upload(fileName, req.file.buffer, {
+        contentType: req.file.mimetype,
+        upsert: false,
+      });
+
+    if (error) {
+      console.error("[upload] Supabase storage error:", error.message);
+      return res.status(500).json({ error: "Upload failed", message: error.message });
+    }
+
+    const {
+      data: { publicUrl },
+    } = supabase.storage.from("user-uploads").getPublicUrl(fileName);
+
+    return res.json({ success: true, url: publicUrl, path: fileName });
+  } catch (err) {
+    console.error("[upload] error:", err.message);
+    return res.status(500).json({ error: "Upload failed", message: err.message });
+  }
 });
 
 export default router;

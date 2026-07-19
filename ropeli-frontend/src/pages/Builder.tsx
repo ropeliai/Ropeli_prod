@@ -101,6 +101,8 @@ export default function Builder() {
 const [builderState, setBuilderState] = useState<any>({})
 
 const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+const [uploadedImageUrl, setUploadedImageUrl] = useState<string | null>(null);
+const [isUploading, setIsUploading] = useState(false);
 
 const { projectId: routeProjectId } = useParams<{ projectId: string }>();
 
@@ -116,6 +118,33 @@ const getAuthHeaders = async (): Promise<Record<string, string>> => {
   const { data: { session } } = await supabase.auth.getSession();
   if (!session?.access_token) return {};
   return { Authorization: `Bearer ${session.access_token}` };
+};
+
+const handleImageUpload = async (file: File) => {
+  if (!file) return;
+  setIsUploading(true);
+  try {
+    const authHeaders = await getAuthHeaders();
+    const formData = new FormData();
+    formData.append("image", file);
+
+    const res = await fetch("/api/expo/upload-image", {
+      method: "POST",
+      headers: { ...authHeaders }, // do NOT set Content-Type — browser sets boundary for FormData
+      body: formData,
+    });
+
+    const data = await res.json();
+    if (data.success && data.url) {
+      setUploadedImageUrl(data.url);
+    } else {
+      console.error("[upload] failed:", data.message);
+    }
+  } catch (err) {
+    console.error("[upload] error:", err);
+  } finally {
+    setIsUploading(false);
+  }
 };
 
 const resolvePwaPreviewUrl = (previewPathOrUrl: string): string => {
@@ -238,6 +267,47 @@ useEffect(() => {
   const [pwaPreviewUrl, setPwaPreviewUrl] = useState<string | null>(null);
   const [showPwaPanel, setShowPwaPanel] = useState<boolean>(false);
   const [showPwaQr, setShowPwaQr] = useState<boolean>(false);
+  const [twaStatus, setTwaStatus] = useState<"idle" | "building" | "ready" | "error">("idle");
+  const [twaDownloadUrl, setTwaDownloadUrl] = useState<string | null>(null);
+
+  const handleBuildTwa = async () => {
+    if (!pwaPreviewUrl) return;
+    setTwaStatus("building");
+
+    try {
+      const authHeaders = await getAuthHeaders();
+      const backendUrl = import.meta.env.VITE_API_URL || "http://localhost:5000";
+
+      // Build the full HTTPS URL for PWABuilder
+      // On localhost this won't work — TWA requires HTTPS production URL
+      const fullPwaUrl = pwaPreviewUrl.startsWith("http")
+        ? pwaPreviewUrl
+        : `${backendUrl}${pwaPreviewUrl}`;
+
+      const res = await fetch("/api/expo/build-twa", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...authHeaders },
+        body: JSON.stringify({
+          project_id: existingGeneratedProjectId,
+          pwa_url: fullPwaUrl,
+        }),
+      });
+
+      const data = await res.json();
+
+      if (data.success && data.download_url) {
+        const apiBase = import.meta.env.VITE_API_URL || "http://localhost:5000";
+        setTwaDownloadUrl(`${apiBase}${data.download_url}`);
+        setTwaStatus("ready");
+      } else {
+        console.error("[twa] build failed:", data.message);
+        setTwaStatus("error");
+      }
+    } catch (err) {
+      console.error("[twa] error:", err);
+      setTwaStatus("error");
+    }
+  };
 
   // Cleanup polling on unmount so we never leak intervals between sessions.
   useEffect(() => {
@@ -696,6 +766,7 @@ const handleSend = async (overridePrompt?: string) => {
         type: resolvedBuildType,
         existingFiles: generatedFiles.length ? generatedFiles : undefined,
         existingProjectId: projectIdForRequest,
+        uploadedImageUrl: uploadedImageUrl || null,
         }),
     });
 
@@ -1362,6 +1433,52 @@ useEffect(() => {
             </div>
           )}
 
+          <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "8px" }}>
+            <label
+              htmlFor="image-upload"
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: "6px",
+                fontSize: "13px",
+                color: uploadedImageUrl ? "#4361EE" : "rgba(255,255,255,0.5)",
+                cursor: "pointer",
+                padding: "6px 10px",
+                borderRadius: "8px",
+                border: `1px solid ${uploadedImageUrl ? "#4361EE" : "rgba(255,255,255,0.15)"}`,
+                transition: "all 0.15s",
+              }}
+            >
+              {isUploading ? "⏳ Uploading..." : uploadedImageUrl ? "🖼️ Image added" : "📎 Add image"}
+              <input
+                id="image-upload"
+                type="file"
+                accept="image/*"
+                style={{ display: "none" }}
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) handleImageUpload(file);
+                }}
+              />
+            </label>
+            {uploadedImageUrl && (
+              <button
+                onClick={() => setUploadedImageUrl(null)}
+                style={{
+                  background: "none",
+                  border: "none",
+                  color: "rgba(255,255,255,0.4)",
+                  cursor: "pointer",
+                  fontSize: "16px",
+                  padding: "4px",
+                }}
+                title="Remove image"
+              >
+                ×
+              </button>
+            )}
+          </div>
+
           <textarea
   className="builder-textarea"
   disabled={configLocked || isGenerating}
@@ -1499,6 +1616,74 @@ useEffect(() => {
               )
             ) : (
               <p>Run generation to preview your PWA</p>
+            )}
+            {pwaPreviewUrl && (
+              <div style={{ textAlign: "center", marginTop: "16px", padding: "0 16px" }}>
+                {twaStatus === "idle" && (
+                  <button
+                    onClick={handleBuildTwa}
+                    style={{
+                      background: "linear-gradient(135deg, #4361EE, #7B2FBE)",
+                      color: "white",
+                      border: "none",
+                      borderRadius: "10px",
+                      padding: "10px 20px",
+                      fontSize: "13px",
+                      fontWeight: 600,
+                      cursor: "pointer",
+                      width: "100%",
+                    }}
+                  >
+                    📦 Get Android App (.apk)
+                  </button>
+                )}
+
+                {twaStatus === "building" && (
+                  <div style={{ color: "rgba(255,255,255,0.6)", fontSize: "13px", padding: "10px" }}>
+                    ⏳ Building your Android app... (1-2 minutes)
+                  </div>
+                )}
+
+                {twaStatus === "ready" && twaDownloadUrl && (
+                  <div style={{ display: "flex", flexDirection: "column" as const, gap: "8px" }}>
+                    <a
+                      href={twaDownloadUrl}
+                      download
+                      style={{
+                        display: "block",
+                        background: "#10B981",
+                        color: "white",
+                        borderRadius: "10px",
+                        padding: "10px 20px",
+                        fontSize: "13px",
+                        fontWeight: 600,
+                        textDecoration: "none",
+                        textAlign: "center",
+                      }}
+                    >
+                      ⬇️ Download Android App
+                    </a>
+                    <p style={{ fontSize: "11px", color: "rgba(255,255,255,0.4)", margin: 0 }}>
+                      On Android: enable &quot;Install unknown apps&quot; in Settings → then open the downloaded file
+                    </p>
+                    <button
+                      onClick={() => setTwaStatus("idle")}
+                      style={{ background: "none", border: "none", color: "rgba(255,255,255,0.3)", fontSize: "11px", cursor: "pointer" }}
+                    >
+                      Build again
+                    </button>
+                  </div>
+                )}
+
+                {twaStatus === "error" && (
+                  <div style={{ color: "#EF4444", fontSize: "13px", padding: "10px" }}>
+                    ❌ Build failed.{" "}
+                    <button onClick={() => setTwaStatus("idle")} style={{ background: "none", border: "none", color: "#4361EE", cursor: "pointer", fontSize: "13px" }}>
+                      Try again
+                    </button>
+                  </div>
+                )}
+              </div>
             )}
           </div>
         ) : buildType === "mobile" ? (
@@ -1662,6 +1847,52 @@ useEffect(() => {
           </div>
         )}
 
+        <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "8px" }}>
+          <label
+            htmlFor="image-upload-mobile"
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: "6px",
+              fontSize: "13px",
+              color: uploadedImageUrl ? "#4361EE" : "rgba(255,255,255,0.5)",
+              cursor: "pointer",
+              padding: "6px 10px",
+              borderRadius: "8px",
+              border: `1px solid ${uploadedImageUrl ? "#4361EE" : "rgba(255,255,255,0.15)"}`,
+              transition: "all 0.15s",
+            }}
+          >
+            {isUploading ? "⏳ Uploading..." : uploadedImageUrl ? "🖼️ Image added" : "📎 Add image"}
+            <input
+              id="image-upload-mobile"
+              type="file"
+              accept="image/*"
+              style={{ display: "none" }}
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) handleImageUpload(file);
+              }}
+            />
+          </label>
+          {uploadedImageUrl && (
+            <button
+              onClick={() => setUploadedImageUrl(null)}
+              style={{
+                background: "none",
+                border: "none",
+                color: "rgba(255,255,255,0.4)",
+                cursor: "pointer",
+                fontSize: "16px",
+                padding: "4px",
+              }}
+              title="Remove image"
+            >
+              ×
+            </button>
+          )}
+        </div>
+
         <textarea
           className="builder-textarea"
           disabled={configLocked || isGenerating}
@@ -1800,6 +2031,74 @@ useEffect(() => {
                 )
               ) : (
                 <p>Run generation to preview your PWA</p>
+              )}
+              {pwaPreviewUrl && (
+                <div style={{ textAlign: "center", marginTop: "16px", padding: "0 16px" }}>
+                  {twaStatus === "idle" && (
+                    <button
+                      onClick={handleBuildTwa}
+                      style={{
+                        background: "linear-gradient(135deg, #4361EE, #7B2FBE)",
+                        color: "white",
+                        border: "none",
+                        borderRadius: "10px",
+                        padding: "10px 20px",
+                        fontSize: "13px",
+                        fontWeight: 600,
+                        cursor: "pointer",
+                        width: "100%",
+                      }}
+                    >
+                      📦 Get Android App (.apk)
+                    </button>
+                  )}
+
+                  {twaStatus === "building" && (
+                    <div style={{ color: "rgba(255,255,255,0.6)", fontSize: "13px", padding: "10px" }}>
+                      ⏳ Building your Android app... (1-2 minutes)
+                    </div>
+                  )}
+
+                  {twaStatus === "ready" && twaDownloadUrl && (
+                    <div style={{ display: "flex", flexDirection: "column" as const, gap: "8px" }}>
+                      <a
+                        href={twaDownloadUrl}
+                        download
+                        style={{
+                          display: "block",
+                          background: "#10B981",
+                          color: "white",
+                          borderRadius: "10px",
+                          padding: "10px 20px",
+                          fontSize: "13px",
+                          fontWeight: 600,
+                          textDecoration: "none",
+                          textAlign: "center",
+                        }}
+                      >
+                        ⬇️ Download Android App
+                      </a>
+                      <p style={{ fontSize: "11px", color: "rgba(255,255,255,0.4)", margin: 0 }}>
+                        On Android: enable &quot;Install unknown apps&quot; in Settings → then open the downloaded file
+                      </p>
+                      <button
+                        onClick={() => setTwaStatus("idle")}
+                        style={{ background: "none", border: "none", color: "rgba(255,255,255,0.3)", fontSize: "11px", cursor: "pointer" }}
+                      >
+                        Build again
+                      </button>
+                    </div>
+                  )}
+
+                  {twaStatus === "error" && (
+                    <div style={{ color: "#EF4444", fontSize: "13px", padding: "10px" }}>
+                      ❌ Build failed.{" "}
+                      <button onClick={() => setTwaStatus("idle")} style={{ background: "none", border: "none", color: "#4361EE", cursor: "pointer", fontSize: "13px" }}>
+                        Try again
+                      </button>
+                    </div>
+                  )}
+                </div>
               )}
             </div>
           ) : buildType === "mobile" ? (

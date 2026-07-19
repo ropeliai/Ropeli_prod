@@ -486,7 +486,7 @@ router.post("/warmup", (_req, res) => {
 
 router.post("/", requireAuth, checkRateLimit, async (req, res) => {
   try {
-    const { prompt, type: rawType, existingFiles, existingProjectId } = req.body;
+    const { prompt, type: rawType, existingFiles, existingProjectId, uploadedImageUrl } = req.body;
 
     if (!prompt || typeof prompt !== "string" || prompt.trim().length === 0) {
       return res.status(400).json({ error: "Prompt is required" });
@@ -495,8 +495,14 @@ router.post("/", requireAuth, checkRateLimit, async (req, res) => {
     const type = rawType === "pwa" ? "pwa" : rawType === "web" ? "web" : "native";
     const trimmedPrompt = prompt.trim();
 
+    const imageContext = uploadedImageUrl
+      ? `\n\nThe user has provided a custom image to use in the app. Use this image URL as the main logo/header image or wherever visually appropriate: ${uploadedImageUrl}\nUse it as: <img src="${uploadedImageUrl}" alt="Logo" style="max-width:100%;height:auto;">`
+      : "";
+
+    const finalPrompt = `${trimmedPrompt}${imageContext}`;
+
     const { enhancedIntent } = enhancePromptForGeneration({
-      rawPrompt: trimmedPrompt,
+      rawPrompt: finalPrompt,
       type,
       hasExistingFiles: Boolean(
         existingFiles && Array.isArray(existingFiles) && existingFiles.length > 0
