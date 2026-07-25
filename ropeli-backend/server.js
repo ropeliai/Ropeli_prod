@@ -36,8 +36,15 @@ app.use("/preview", previewRoutes);
 app.use('/preview', express.static(join(EXPO_BASE_DIR, 'previews')));
 
 const TWA_DIR = join(EXPO_BASE_DIR, 'twa-builds');
-if (!fs.existsSync(TWA_DIR)) fs.mkdirSync(TWA_DIR, { recursive: true });
-app.use('/twa', express.static(TWA_DIR));
+
+try {
+    if (!fs.existsSync(TWA_DIR)) {
+        fs.mkdirSync(TWA_DIR, { recursive: true });
+    }
+    app.use('/twa', express.static(TWA_DIR));
+} catch (err) {
+    console.warn(`[server] Could not prepare /twa directory at ${TWA_DIR}:`, err.message);
+}
 
 const PORT = process.env.PORT || 5000;
 
