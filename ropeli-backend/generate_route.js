@@ -386,10 +386,13 @@ async function generateWithGroq(userPrompt, type) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), GROQ_TIMEOUT_MS);
 
-  let response;  try {
+  let response;
+  const model = getGroqModelForType(type);
+  console.log(`[generate] Groq model for ${type}:`, model);
+  try {
     response = await client.chat.completions.create(
       {
-        model: getGroqModelForType(type),
+        model,
         max_tokens: 6000,
         messages,
         response_format: { type: "json_object" },
@@ -433,10 +436,12 @@ async function generatePwaHtml(userPrompt) {
   const timer = setTimeout(() => controller.abort(), GROQ_TIMEOUT_MS);
 
   let response;
+  const model = getGroqModelForType("pwa");
+  console.log("[generate] Groq model for pwa:", model);
   try {
     response = await client.chat.completions.create(
       {
-        model: getGroqModelForType("pwa"),
+        model,
         max_tokens: 8000,
         messages,
         // No response_format — we expect raw HTML, not JSON
